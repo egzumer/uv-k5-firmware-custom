@@ -5,6 +5,7 @@
 
 # ---- STOCK QUANSHENG FERATURES ----
 ENABLE_UART                   ?= 1
+ENABLE_APRS                   ?= 0
 ENABLE_AIRCOPY                ?= 0
 ENABLE_FMRADIO                ?= 1
 ENABLE_NOAA                   ?= 0
@@ -113,6 +114,9 @@ ifeq ($(ENABLE_AIRCOPY),1)
 	OBJS += app/aircopy.o
 endif
 OBJS += app/app.o
+ifeq ($(ENABLE_APRS),1)
+OBJS += app/aprs_codec.o
+endif
 OBJS += app/chFrScanner.o
 OBJS += app/common.o
 OBJS += app/dtmf.o
@@ -247,6 +251,13 @@ endif
 # catch any and all warnings
 CFLAGS += -Wextra
 #CFLAGS += -Wpedantic
+
+ifeq ($(ENABLE_APRS),1)
+ifneq ($(ENABLE_UART),1)
+$(error ENABLE_APRS self-test requires ENABLE_UART=1)
+endif
+CFLAGS += -DENABLE_APRS
+endif
 
 CFLAGS += -DPRINTF_INCLUDE_CONFIG_H
 CFLAGS += -DAUTHOR_STRING=\"$(AUTHOR_STRING)\" -DVERSION_STRING=\"$(VERSION_STRING)\"
