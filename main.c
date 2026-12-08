@@ -30,6 +30,9 @@
 #include "version.h"
 
 #include "app/app.h"
+#ifdef ENABLE_APRS
+#include "app/aprs_codec.h"
+#endif
 #include "app/dtmf.h"
 #include "bsp/dp32g030/gpio.h"
 #include "bsp/dp32g030/syscon.h"
@@ -81,6 +84,10 @@ void Main(void)
 #ifdef ENABLE_UART
 	UART_Init();
 	UART_Send(UART_Version, strlen(UART_Version));
+#ifdef ENABLE_APRS
+	const char *aprs_status = APRS_SelfTest() ? "\r\nAPRS SELFTEST OK\r\n" : "\r\nAPRS SELFTEST FAIL\r\n";
+	UART_Send((uint8_t *)aprs_status, strlen(aprs_status));
+#endif
 #endif
 
 	// Not implementing authentic device checks
