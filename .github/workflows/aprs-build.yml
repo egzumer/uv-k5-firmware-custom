@@ -35,3 +35,18 @@ jobs:
             firmware.packed.bin
             firmware.sha256
           if-no-files-found: error
+
+      - name: Compile receive-only experiment
+        run: |
+          make clean
+          make -j2 MY_PYTHON=/usr/bin/python3 ENABLE_APRS=1 ENABLE_APRS_RX_TEST=1 ENABLE_UART=1 ENABLE_SPECTRUM=0 ENABLE_FMRADIO=0
+          test -s firmware.packed.bin
+          test "$(stat -c%s firmware.bin)" -le 61440
+          sha256sum firmware.packed.bin > firmware.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: uv-k6-aprs-rx-only
+          path: |
+            firmware.packed.bin
+            firmware.sha256
+          if-no-files-found: error
