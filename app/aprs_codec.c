@@ -82,3 +82,73 @@ bool APRS_SelfTest(void)
     frame[28]^=1;
     return !APRS_ValidUI(frame,n,0);
 }
+
+void APRS_RxReset(APRS_Rx *rx)
+{
+    memset(rx, 0, sizeof(*rx));
+}
+static void rx_data(APRS_Rx *rx, bool bit)
+{
+    if (!rx->active) return;
+    if (bit) {
+        if (++rx->ones > 5) { rx->active=false; return; }
+    } else {
+        if (rx->ones==5) { rx->ones=0; return; }
+        rx->ones=0;
+    }
+    if (bit) rx->byte |= (uint8_t)(1u << rx->bits);
+    if (++rx->bits==8) {
+        if (rx->len==APRS_FRAME_MAX) { rx->active=false; return; }
+        rx->frame[rx->len++]=rx->byte;
+        rx->bits=rx->byte=0;
+    }
+}
+bool APRS_RxBit(APRS_Rx *rx, bool level)
+{
+    if (rx->complete) { rx->len=0; rx->complete=false; }
+    bool bit=(level==rx->previous);
+    rx->previous=level;
+    if (rx->count==8) rx_data(rx,rx->pending & 1);
+    else ++rx->count;
+    rx->pending=(uint8_t)((rx->pending>>1) | (bit ? 0x80 : 0));
+    if (rx->count==8 && rx->pending==0x7e) {
+        bool ok=rx->active && !rx->bits && APRS_ValidUI(rx->frame,rx->len,0);
+        /* Preserve completed frame length until the next input. */
+        rx->active=true;
+        rx->count=rx->pending=rx->ones=rx->bits=rx->byte=0;
+        if (!ok) rx->len=0;
+        else rx->complete=true;
+        return ok;
+    }
+    return false;
+}
+
+static bool test_bit(APRS_Rx *rx, bool *level, bool bit)
+{
+    if (!bit) *level=!*level;
+    return APRS_RxBit(rx,*level);
+}
+static bool test_flag(APRS_Rx *rx, bool *level)
+{
+    bool ok=false;
+    for (unsigned j=0;j<8;++j) ok=test_bit(rx,level,(0x7e>>j)&1) || ok;
+    return ok;
+}
+bool APRS_RxSelfTest(void)
+{
+    APRS_Rx rx;
+    uint8_t frame[APRS_FRAME_MAX];
+    size_t n=APRS_BuildMessage(frame,sizeof(frame),"N0CALL",1,"N0CALL-2","HELLO~");
+    bool level=false;
+    APRS_RxReset(&rx);
+    test_flag(&rx,&level);
+    unsigned ones=0;
+    for (size_t i=0;i<n;++i) for (unsigned j=0;j<8;++j) {
+        bool bit=(frame[i]>>j)&1;
+        if (test_bit(&rx,&level,bit)) return false;
+        if (bit) {
+            if (++ones==5) { test_bit(&rx,&level,false); ones=0; }
+        } else ones=0;
+    }
+    return test_flag(&rx,&level) && rx.len==n && !memcmp(rx.frame,frame,n);
+}
