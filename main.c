@@ -85,7 +85,7 @@ void Main(void)
 	UART_Init();
 	UART_Send(UART_Version, strlen(UART_Version));
 #ifdef ENABLE_APRS
-	const char *aprs_status = APRS_SelfTest() ? "\r\nAPRS SELFTEST OK\r\n" : "\r\nAPRS SELFTEST FAIL\r\n";
+	const char *aprs_status = (APRS_SelfTest() && APRS_RxSelfTest()) ? "\r\nAPRS SELFTEST OK\r\n" : "\r\nAPRS SELFTEST FAIL\r\n";
 	UART_Send((uint8_t *)aprs_status, strlen(aprs_status));
 #endif
 #endif
