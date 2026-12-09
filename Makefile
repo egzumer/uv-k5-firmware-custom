@@ -6,6 +6,7 @@
 # ---- STOCK QUANSHENG FERATURES ----
 ENABLE_UART                   ?= 1
 ENABLE_APRS                   ?= 0
+ENABLE_APRS_RX_TEST           ?= 0
 ENABLE_AIRCOPY                ?= 0
 ENABLE_FMRADIO                ?= 1
 ENABLE_NOAA                   ?= 0
@@ -257,6 +258,13 @@ ifneq ($(ENABLE_UART),1)
 $(error ENABLE_APRS self-test requires ENABLE_UART=1)
 endif
 CFLAGS += -DENABLE_APRS
+endif
+
+ifeq ($(ENABLE_APRS_RX_TEST),1)
+ifneq ($(ENABLE_APRS),1)
+$(error ENABLE_APRS_RX_TEST requires ENABLE_APRS=1)
+endif
+CFLAGS += -DENABLE_APRS_RX_TEST
 endif
 
 CFLAGS += -DPRINTF_INCLUDE_CONFIG_H
