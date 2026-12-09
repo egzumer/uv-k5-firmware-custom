@@ -42,6 +42,10 @@ The `feature/aprs` branch adds an experimental APRS foundation for the UV-K5/K6/
 
 **Phase 1 is an offline codec experiment, not an operational APRS receiver or transmitter.** No RF transmission, RF register changes or EEPROM writes are performed by the self-test. Standard radio features remain enabled as configured in the Makefile. APRS is disabled by default.
 
+### GitHub Actions build
+
+The [APRS firmware build](https://github.com/kerpz/uv-k5-firmware-custom/actions/workflows/aprs-build.yml) runs on pushes to `feature/aprs`. After a successful run, download the `uv-k6-aprs-test` artifact from the run summary and extract `firmware.packed.bin` and its SHA-256 checksum. The workflow disables spectrum and broadcast FM to leave flash space, runs the host codec tests, and checks the raw firmware size before uploading. GitHub Actions must be enabled for the fork. This experimental image is not yet RF-capable.
+
 ### Build the experimental firmware
 
 From the repository root, with the ARM toolchain and firmware packing dependencies installed:
