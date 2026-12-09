@@ -61,6 +61,99 @@ void _putchar(__attribute__((unused)) char c)
 
 }
 
+
+#ifdef ENABLE_APRS_RX_TEST
+/* RX register recipe adapted from bcanata/uv-k5-firmware-ta1js,
+ * app/aprs_minimal.c (Apache-2.0). No TX or EEPROM writes in this mode. */
+#define APRS_RX_IRQ (BK4819_REG_02_FSK_RX_SYNC | BK4819_REG_02_FSK_FIFO_ALMOST_FULL | BK4819_REG_02_FSK_RX_FINISHED)
+static APRS_Rx aprs_rx;
+static uint8_t aprs_capture[240];
+static unsigned aprs_count;
+static void aprs_arm(void)
+{
+    BK4819_WriteRegister(BK4819_REG_59, 0);
+    BK4819_WriteRegister(BK4819_REG_70, 0x80e0);
+    BK4819_WriteRegister(BK4819_REG_71, 22714);
+    BK4819_WriteRegister(BK4819_REG_72, 12389);
+    BK4819_WriteRegister(BK4819_REG_58, (1u<<13)|(7u<<10)|(3u<<8)|(3u<<6)|3u);
+    BK4819_WriteRegister(BK4819_REG_5A, 0xfefe);
+    BK4819_WriteRegister(BK4819_REG_5C, 0xaa30);
+    BK4819_WriteRegister(BK4819_REG_5D, 239u<<8);
+    BK4819_WriteRegister(BK4819_REG_5E, (64u<<3)|4u);
+    BK4819_WriteRegister(BK4819_REG_3F, APRS_RX_IRQ);
+    BK4819_WriteRegister(BK4819_REG_59, 0x4000);
+    BK4819_WriteRegister(BK4819_REG_59, 0x1000);
+    aprs_count=0;
+}
+static void aprs_drain(unsigned words)
+{
+    while (words--) {
+        uint16_t w=BK4819_ReadRegister(BK4819_REG_5F);
+        if (aprs_count<sizeof(aprs_capture)) aprs_capture[aprs_count++]=(uint8_t)w;
+        if (aprs_count<sizeof(aprs_capture)) aprs_capture[aprs_count++]=(uint8_t)(w>>8);
+    }
+}
+static void aprs_decode(void)
+{
+    APRS_RxReset(&aprs_rx);
+    for (unsigned i=0;i<aprs_count;++i) {
+        for (unsigned j=0;j<8;++j) {
+            if (!APRS_RxBit(&aprs_rx,(aprs_capture[i]>>(7-j))&1)) continue;
+            size_t info;
+            if (!APRS_ValidUI(aprs_rx.frame,aprs_rx.len,&info)) continue;
+            UART_Send("APRS RX ",8);
+            for (unsigned k=7;k<13;++k) {
+                char ch=(char)(aprs_rx.frame[k]>>1);
+                if (ch!=' ') UART_Send(&ch,1);
+            }
+            unsigned ssid=(aprs_rx.frame[13]>>1)&15;
+            char suffix[4]={'-', '1', (char)('0'+ssid%10), ':'};
+            if (ssid>=10) UART_Send(suffix,3);
+            else if (ssid) {suffix[1]=suffix[2];UART_Send(suffix,2);}
+            UART_Send(": ",2);
+            for (size_t k=info;k<aprs_rx.len-2;++k) {
+                char ch=(char)aprs_rx.frame[k];
+                if (ch<32 || ch>126) ch='.';
+                UART_Send(&ch,1);
+            }
+            UART_Send("\r\n",2);
+        }
+    }
+}
+static void aprs_receive_test(void)
+{
+    /* Isolated test: fixed current RX VFO, no app/key/PTT processing. */
+    AUDIO_AudioPathOff();
+    if (gRxVfo->Modulation != MODULATION_FM) {
+        UART_Send("APRS RX NEEDS FM\r\n",18);
+        for (;;) SYSTEM_DelayMs(10);
+    }
+    UART_Send("APRS RX READY\r\n",15);
+    aprs_arm();
+    unsigned idle=0;
+    bool capturing=false;
+    for (;;) {
+        if (BK4819_ReadRegister(BK4819_REG_0C)&1u) {
+            BK4819_WriteRegister(BK4819_REG_02,0);
+            uint16_t irq=BK4819_ReadRegister(BK4819_REG_02);
+            if (irq & BK4819_REG_02_FSK_RX_SYNC) {
+                capturing=true; idle=0; aprs_count=0;
+            }
+            if (irq & BK4819_REG_02_FSK_FIFO_ALMOST_FULL) {
+                aprs_drain(4); idle=0; capturing=true;
+            }
+            if (irq & BK4819_REG_02_FSK_RX_FINISHED) {
+                aprs_drain(8); aprs_decode(); aprs_arm(); capturing=false;
+            }
+        }
+        if (capturing && ++idle>=1500) {
+            aprs_drain(8); aprs_decode(); aprs_arm(); capturing=false;
+        }
+        SYSTEM_DelayMs(1);
+    }
+}
+#endif
+
 void Main(void)
 {
 	// Enable clock gating of blocks we need
@@ -226,6 +319,10 @@ void Main(void)
 #endif
 	}
 
+#ifdef ENABLE_APRS_RX_TEST
+	if (!gReducedService && BootMode == BOOT_MODE_NORMAL)
+		aprs_receive_test();
+#endif
 	while (true) {
 		APP_Update();
 
