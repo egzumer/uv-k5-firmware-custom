@@ -1,0 +1,37 @@
+name: APRS firmware build
+on:
+  push:
+    branches: [feature/aprs]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Install ARM compiler and packing dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-arm-none-eabi libnewlib-arm-none-eabi python3-crcmod
+      - name: Host codec tests
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror app/aprs_codec.c tests/aprs_codec_test.c -o /tmp/aprs-test
+          /tmp/aprs-test
+      - name: Compile and pack
+        run: |
+          make clean
+          make -j2 ENABLE_APRS=1 ENABLE_UART=1 ENABLE_SPECTRUM=0 ENABLE_FMRADIO=0
+          test -s firmware.packed.bin
+          test "$(stat -c%s firmware.bin)" -le 61440
+          sha256sum firmware.packed.bin > firmware.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: uv-k6-aprs-test
+          path: |
+            firmware.packed.bin
+            firmware.sha256
+          if-no-files-found: error
