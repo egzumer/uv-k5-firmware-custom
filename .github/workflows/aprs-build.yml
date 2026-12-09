@@ -16,7 +16,7 @@ jobs:
       - name: Install ARM compiler and packing dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y gcc-arm-none-eabi libnewlib-arm-none-eabi python3-crcmod
+          sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi libnewlib-arm-none-eabi python3-crcmod
       - name: Host codec tests
         run: |
           cc -std=c11 -Wall -Wextra -Werror app/aprs_codec.c tests/aprs_codec_test.c -o /tmp/aprs-test
@@ -24,7 +24,7 @@ jobs:
       - name: Compile and pack
         run: |
           make clean
-          make -j2 ENABLE_APRS=1 ENABLE_UART=1 ENABLE_SPECTRUM=0 ENABLE_FMRADIO=0
+          make -j2 MY_PYTHON=/usr/bin/python3 ENABLE_APRS=1 ENABLE_UART=1 ENABLE_SPECTRUM=0 ENABLE_FMRADIO=0
           test -s firmware.packed.bin
           test "$(stat -c%s firmware.bin)" -le 61440
           sha256sum firmware.packed.bin > firmware.sha256
