@@ -688,31 +688,46 @@ static void MAIN_Key_UP_DOWN(bool bKeyPressed, bool bKeyHeld, int8_t Direction)
 
 
 #ifdef ENABLE_APRS
-/* Offline multi-tap composer. No RF or EEPROM changes. */
-static uint8_t msg_stage, msg_last=255, msg_index;
+/* Offline SMS-style composer. No RF or EEPROM changes. */
+static uint8_t msg_stage, msg_last=255, msg_index, msg_pos, msg_mode;
+static uint8_t msg_timeout, msg_blink;
 static char msg_text[68];
 static bool msg_valid;
 static const char *const msg_keys[10]={" 0",".,!?-1","ABC2","DEF3","GHI4","JKL5","MNO6","PQRS7","TUV8","WXYZ9"};
 
+void MAIN_APRS_Tick(void)
+{
+    if (msg_stage!=3) return;
+    if (msg_timeout && !--msg_timeout) msg_last=255;
+    if (++msg_blink>=100) msg_blink=0;
+    if (msg_blink==0 || msg_blink==50) gUpdateDisplay=true;
+}
 bool MAIN_APRS_Display(void)
 {
     if (!msg_stage) return false;
     UI_DisplayClear();
-    UI_PrintStringSmallNormal("APRS COMPOSE OFFLINE",0,0,0);
+    const unsigned n=strlen(msg_text);
+    char counter[]="00/67";
+    counter[0]=(char)('0'+n/10);counter[1]=(char)('0'+n%10);
+    UI_PrintStringSmallNormal("MESSAGE",0,0,0);
+    UI_PrintStringSmallNormal(counter,98,0,0);
+    UI_PrintStringSmallNormal("FROM: 4I1MZC",0,0,1);
     if (msg_stage==4) {
-        UI_PrintStringSmallNormal(msg_valid?"PACKET OK - NO RF":"INVALID PACKET",0,0,2);
-        UI_PrintStringSmallNormal("MENU: EDIT  EXIT: END",0,0,6);
+        UI_PrintStringSmallNormal(msg_valid?"PACKET OK - NO RF":"INVALID PACKET",0,0,3);
+        UI_PrintStringSmallNormal("MENU EDIT   EXIT END",0,0,6);
     } else {
-        const char *s=msg_text;
-        UI_PrintStringSmallNormal("FROM: 4I1MZC",0,0,1);
-        for (unsigned i=0;i<4;++i) {
+        for (unsigned row=0;row<4;++row) {
             char line[18];
-            unsigned n=0;
-            while (n<17 && *s) line[n++]=*s++;
-            line[n]=0;
-            UI_PrintStringSmallNormal(line,0,0,2+i);
+            for (unsigned col=0;col<17;++col) {
+                unsigned i=row*17+col;
+                line[col]=i<n?msg_text[i]:' ';
+                if (msg_blink<50 && i==msg_pos) line[col]='_';
+            }
+            line[17]=0;
+            UI_PrintStringSmallNormal(line,0,0,2+row);
         }
-        UI_PrintStringSmallNormal("# NEXT * DEL MENU OK",0,0,6);
+        UI_PrintStringSmallNormal(msg_mode==0?"ABC":msg_mode==1?"abc":"123",0,0,6);
+        UI_PrintStringSmallNormal("MENU OK  EXIT",44,0,6);
     }
     ST7565_BlitFullScreen();
     return true;
@@ -723,7 +738,8 @@ static bool aprs_compose_key(KEY_Code_t key, bool pressed, bool held)
         if (key!=KEY_MENU || !gWasFKeyPressed || gCurrentFunction==FUNCTION_TRANSMIT ||
             gDTMF_InputMode || gInputBoxIndex || gScanStateDir!=SCAN_OFF || gCssBackgroundScan) return false;
         if (!pressed && !held) {
-            msg_stage=3; msg_last=255;
+            msg_stage=3; msg_last=255; msg_pos=(uint8_t)strlen(msg_text);
+            msg_timeout=msg_blink=0;
             gWasFKeyPressed=false;
             gUpdateStatus=gUpdateDisplay=true;
         }
@@ -736,18 +752,28 @@ static bool aprs_compose_key(KEY_Code_t key, bool pressed, bool held)
         if (key==KEY_MENU) {msg_stage=3;msg_last=255;}
         gUpdateDisplay=true;return true;
     }
-    char *s=msg_text;
-    const unsigned cap=67;
-    size_t n=strlen(s);
-    if (key==KEY_F) msg_last=255;
-    else if (key==KEY_STAR) {if(n)s[n-1]=0;msg_last=255;}
-    else if (key<=KEY_9) {
+    size_t n=strlen(msg_text);
+    if (key==KEY_F) {msg_mode=(msg_mode+1)%3;msg_last=255;}
+    else if (key==KEY_UP) {if(msg_pos) --msg_pos;msg_last=255;}
+    else if (key==KEY_DOWN) {if(msg_pos<n) ++msg_pos;msg_last=255;}
+    else if (key==KEY_STAR) {
+        if(msg_pos){memmove(msg_text+msg_pos-1,msg_text+msg_pos,n-msg_pos+1);--msg_pos;}
+        msg_last=255;
+    } else if (key<=KEY_9) {
         const char *map=msg_keys[key];
-        if (msg_last==key && n) {
-            msg_index=(msg_index+1)%strlen(map);s[n-1]=map[msg_index];
-        } else if (n<cap) {
-            msg_last=key;msg_index=0;s[n]=map[0];s[n+1]=0;
-        }
+        char ch;
+        bool cycle=msg_mode!=2 && msg_last==key && msg_timeout && msg_pos;
+        if (cycle) msg_index=(msg_index+1)%strlen(map);
+        else msg_index=0;
+        ch=msg_mode==2?(char)('0'+key):map[msg_index];
+        if (msg_mode==1 && ch>='A' && ch<='Z') ch=(char)(ch+'a'-'A');
+        if (cycle) msg_text[msg_pos-1]=ch;
+        else if (n<67) {
+            memmove(msg_text+msg_pos+1,msg_text+msg_pos,n-msg_pos+1);
+            msg_text[msg_pos++]=ch;
+        } else {msg_last=255;return true;}
+        msg_last=msg_mode==2?255:key;
+        msg_timeout=80;
     } else if (key==KEY_MENU) {
         msg_last=255;
         uint8_t frame[APRS_FRAME_MAX];
@@ -755,6 +781,7 @@ static bool aprs_compose_key(KEY_Code_t key, bool pressed, bool held)
         msg_valid=len && APRS_ValidUI(frame,len,0);
         msg_stage=4;
     }
+    msg_blink=0;
     gUpdateDisplay=true;
     return true;
 }
