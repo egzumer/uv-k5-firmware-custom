@@ -71,7 +71,7 @@ Do not flash a failed or oversized build. Back up radio settings and calibration
 
 ### Keypad composer (offline)
 
-Flash the normal `uv-k6-aprs-test` artifact, not the RX-only artifact. From the unlocked main screen, with scanning and DTMF entry off, press F then MENU. Enter your source callsign (SSID 0 in this test), destination callsign including optional SSID, and message (up to 67 characters). Press MENU after each field. Digits use multi-tap cycling (2: ABC2, etc.); press # to commit a character before entering another on the same key, * to delete, EXIT to leave. MENU on the final field validates an AX.25 packet and displays PACKET OK - NO RF or INVALID PACKET. MENU at the result returns to the source field for editing. Drafts are RAM-only. No over-the-air transmission is implemented yet.
+Flash the normal `uv-k6-aprs-test` artifact, not the RX-only artifact. From the unlocked main screen, with scanning and DTMF entry off, press F then MENU. The composer uses source callsign `4I1MZC` (SSID 0) and APRS bulletin addressee `BLN0` internally. Enter only the message (up to 67 characters). No recipient entry is required. Digits use multi-tap cycling (2: ABC2, etc.); press # to commit a character before entering another on the same key, * to delete, EXIT to leave. MENU on the final field validates an AX.25 packet and displays PACKET OK - NO RF or INVALID PACKET. MENU at the result returns to the message for editing. Bulletins are unaddressed to a specific station and do not request acknowledgment. Drafts are RAM-only. No over-the-air transmission is implemented yet.
 
 ### Run the host tests
 
