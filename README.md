@@ -35,9 +35,11 @@ The `feature/aprs` branch adds an experimental APRS foundation for the UV-K5/K6/
 | AX.25 UI frame generation and APRS text packet formatting | Implemented; host-tested |
 | CRC-16/X-25 (FCS) generation and validation | Implemented; host-tested |
 | Offline packet self-test | Passed on PC; radio verification pending |
-| Complete ARM firmware build | Not yet verified |
-| HDLC / NRZI bitstream and BK4819 RF reception | Planned |
-| On-radio text composition, RF messaging and acknowledgments | Planned |
+| Complete ARM firmware build | Phase 1 passed; consult current Actions run for latest changes |
+| HDLC / NRZI bitstream | Implemented; host loopback passed |
+| BK4819 RF reception | Experimental separate RX-only build; RF verification pending |
+| On-radio text composition | Implemented; hardware verification pending |
+| RF messaging and acknowledgments | Planned |
 | Manual position beacon and automatic UART GPS tracking | Planned |
 
 **Phase 1 is an offline codec experiment, not an operational APRS receiver or transmitter.** No RF transmission, RF register changes or EEPROM writes are performed by the self-test. Standard radio features remain enabled as configured in the Makefile. APRS is disabled by default.
@@ -66,6 +68,10 @@ make ENABLE_APRS=1 ENABLE_UART=1 ENABLE_SPECTRUM=0 ENABLE_FMRADIO=0
 ```
 
 Do not flash a failed or oversized build. Back up radio settings and calibration before flashing the packed firmware.
+
+### Keypad composer (offline)
+
+Flash the normal `uv-k6-aprs-test` artifact, not the RX-only artifact. From the unlocked main screen, with scanning and DTMF entry off, press F then MENU. Enter your source callsign (SSID 0 in this test), destination callsign including optional SSID, and message (up to 67 characters). Press MENU after each field. Digits use multi-tap cycling (2: ABC2, etc.); press # to commit a character before entering another on the same key, * to delete, EXIT to leave. MENU on the final field validates an AX.25 packet and displays PACKET OK - NO RF or INVALID PACKET. MENU at the result returns to the source field for editing. Drafts are RAM-only. No over-the-air transmission is implemented yet.
 
 ### Run the host tests
 
