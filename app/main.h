@@ -21,6 +21,7 @@
 
 #ifdef ENABLE_APRS
 bool MAIN_APRS_Display(void);
+void MAIN_APRS_Tick(void);
 #endif
 
 void MAIN_ProcessKeys(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld);
