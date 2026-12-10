@@ -690,7 +690,7 @@ static void MAIN_Key_UP_DOWN(bool bKeyPressed, bool bKeyHeld, int8_t Direction)
 #ifdef ENABLE_APRS
 /* Offline multi-tap composer. No RF or EEPROM changes. */
 static uint8_t msg_stage, msg_last=255, msg_index;
-static char msg_source[7], msg_to[10], msg_text[68];
+static char msg_text[68];
 static bool msg_valid;
 static const char *const msg_keys[10]={" 0",".,!?-1","ABC2","DEF3","GHI4","JKL5","MNO6","PQRS7","TUV8","WXYZ9"};
 
@@ -703,8 +703,8 @@ bool MAIN_APRS_Display(void)
         UI_PrintStringSmallNormal(msg_valid?"PACKET OK - NO RF":"INVALID PACKET",0,0,2);
         UI_PrintStringSmallNormal("MENU: EDIT  EXIT: END",0,0,6);
     } else {
-        const char *s=msg_stage==1?msg_source:msg_stage==2?msg_to:msg_text;
-        UI_PrintStringSmallNormal(msg_stage==1?"FROM (CALL) ":msg_stage==2?"TO (CALL-SSID)":"MESSAGE",0,0,1);
+        const char *s=msg_text;
+        UI_PrintStringSmallNormal("FROM: 4I1MZC",0,0,1);
         for (unsigned i=0;i<4;++i) {
             char line[18];
             unsigned n=0;
@@ -723,7 +723,7 @@ static bool aprs_compose_key(KEY_Code_t key, bool pressed, bool held)
         if (key!=KEY_MENU || !gWasFKeyPressed || gCurrentFunction==FUNCTION_TRANSMIT ||
             gDTMF_InputMode || gInputBoxIndex || gScanStateDir!=SCAN_OFF || gCssBackgroundScan) return false;
         if (!pressed && !held) {
-            msg_stage=1; msg_last=255;
+            msg_stage=3; msg_last=255;
             gWasFKeyPressed=false;
             gUpdateStatus=gUpdateDisplay=true;
         }
@@ -733,18 +733,16 @@ static bool aprs_compose_key(KEY_Code_t key, bool pressed, bool held)
     if (pressed || held) return true;
     if (key==KEY_EXIT) {msg_stage=0;msg_last=255;gUpdateDisplay=true;return true;}
     if (msg_stage==4) {
-        if (key==KEY_MENU) {msg_stage=1;msg_last=255;}
+        if (key==KEY_MENU) {msg_stage=3;msg_last=255;}
         gUpdateDisplay=true;return true;
     }
-    char *s=msg_stage==1?msg_source:msg_stage==2?msg_to:msg_text;
-    unsigned cap=msg_stage==1?6:msg_stage==2?9:67;
+    char *s=msg_text;
+    const unsigned cap=67;
     size_t n=strlen(s);
     if (key==KEY_F) msg_last=255;
     else if (key==KEY_STAR) {if(n)s[n-1]=0;msg_last=255;}
     else if (key<=KEY_9) {
         const char *map=msg_keys[key];
-        if (msg_stage!=3 && key==KEY_0) map="0";
-        if (msg_stage!=3 && key==KEY_1) map=msg_stage==2?"1-":"1";
         if (msg_last==key && n) {
             msg_index=(msg_index+1)%strlen(map);s[n-1]=map[msg_index];
         } else if (n<cap) {
@@ -752,13 +750,10 @@ static bool aprs_compose_key(KEY_Code_t key, bool pressed, bool held)
         }
     } else if (key==KEY_MENU) {
         msg_last=255;
-        if (msg_stage<3) {if(n)++msg_stage;}
-        else {
-            uint8_t frame[APRS_FRAME_MAX];
-            size_t len=APRS_BuildMessage(frame,sizeof(frame),msg_source,0,msg_to,msg_text);
-            msg_valid=len && APRS_ValidUI(frame,len,0);
-            msg_stage=4;
-        }
+        uint8_t frame[APRS_FRAME_MAX];
+        size_t len=APRS_BuildMessage(frame,sizeof(frame),"4I1MZC",0,"BLN0",msg_text);
+        msg_valid=len && APRS_ValidUI(frame,len,0);
+        msg_stage=4;
     }
     gUpdateDisplay=true;
     return true;
