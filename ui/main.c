@@ -18,6 +18,9 @@
 #include <stdlib.h>  // abs()
 
 #include "app/chFrScanner.h"
+#ifdef ENABLE_APRS
+#include "app/main.h"
+#endif
 #include "app/dtmf.h"
 #ifdef ENABLE_AM_FIX
 	#include "am_fix.h"
@@ -324,6 +327,10 @@ void UI_DisplayMain(void)
 		ST7565_BlitFullScreen();
 		return;
 	}
+
+	#ifdef ENABLE_APRS
+	if (MAIN_APRS_Display()) return;
+	#endif
 
 	unsigned int activeTxVFO = gRxVfoIsActive ? gEeprom.RX_VFO : gEeprom.TX_VFO;
 
