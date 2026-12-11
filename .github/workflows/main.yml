@@ -1,49 +1,57 @@
 on:
   push:
+    branches:
+      - kerpz
 
 jobs:
   build:
     runs-on: ubuntu-22.04
     container:
       image: archlinux:latest
-    steps:
-      - name: base-devel
-        run:  pacman -Syyu base-devel --noconfirm
-      - name: arm-none-eabi-gcc
-        run:  pacman -Syyu arm-none-eabi-gcc --noconfirm
-      - name: arm-none-eabi-newlib
-        run:  pacman -Syyu arm-none-eabi-newlib --noconfirm
-      - name: git
-        run:  pacman -Syyu git --noconfirm
-      - name: python-pip
-        run:  pacman -Syyu python-pip --noconfirm
-      - name: python-crcmod
-        run:  pacman -Syyu python-crcmod --noconfirm      
 
+    steps:
+      - name: Install packages
+        run: |
+          pacman -Syyu --noconfirm base-devel arm-none-eabi-gcc arm-none-eabi-newlib git python-pip python-crcmod
+          
       - name: Checkout
         uses: actions/checkout@v3
         
       - name: safe.directory
-        run:  git config --global --add safe.directory /__w/uv-k5-firmware-custom/uv-k5-firmware-custom        
-      - name: Make
-        run:  make
-      - name: size
-        run:  arm-none-eabi-size firmware
+        run: git config --global --add safe.directory /__w/uv-k5-firmware-custom/uv-k5-firmware-custom        
 
-      - name: 'Upload Artifact'
+      - name: Build firmware
+        run: |
+          make
+          arm-none-eabi-size firmware
+
+      - name: Copy output
+        run: cp firmware*.bin /__w/uv-k5-firmware-custom/firmware.bin
+
+      - name: Save build artifact
         uses: actions/upload-artifact@v3
         with:
           name: firmware
-          path: firmware*.bin
+          path: /__w/uv-k5-firmware-custom/firmware.bin
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v')
+
+    steps:
+      - name: Download firmware artifact
+        uses: actions/download-artifact@v3
+        with:
+          name: firmware
+          path: .
 
       - name: Upload binaries to release
-        if: ${{ startsWith(github.ref, 'refs/tags/v') }}
         uses: svenstaro/upload-release-action@v2
         with:
           repo_token: ${{ secrets.GITHUB_TOKEN }}
-          file: firmware.packed.bin
-          asset_name: egzumer_$tag.packed.bin
+          file: firmware.bin
+          asset_name: egzumer_${{ github.ref_name }}.bin
           tag: ${{ github.ref }}
           overwrite: true
-          release_name: release ${{ github.ref_name }}     
-   
+          release_name: release ${{ github.ref_name }}

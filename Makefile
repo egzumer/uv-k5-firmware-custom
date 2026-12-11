@@ -5,6 +5,8 @@
 
 # ---- STOCK QUANSHENG FERATURES ----
 ENABLE_UART                   ?= 1
+ENABLE_APRS                   ?= 0
+ENABLE_APRS_RX_TEST           ?= 0
 ENABLE_AIRCOPY                ?= 0
 ENABLE_FMRADIO                ?= 1
 ENABLE_NOAA                   ?= 0
@@ -113,6 +115,9 @@ ifeq ($(ENABLE_AIRCOPY),1)
 	OBJS += app/aircopy.o
 endif
 OBJS += app/app.o
+ifeq ($(ENABLE_APRS),1)
+OBJS += app/aprs_codec.o
+endif
 OBJS += app/chFrScanner.o
 OBJS += app/common.o
 OBJS += app/dtmf.o
@@ -200,7 +205,7 @@ endif
 OBJCOPY = arm-none-eabi-objcopy
 SIZE = arm-none-eabi-size
 
-AUTHOR_STRING ?= EGZUMER
+AUTHOR_STRING ?= KERPZ
 # the user might not have/want git installed
 # can set own version string here (max 7 chars)
 ifneq (, $(shell $(WHERE) git))
@@ -247,6 +252,20 @@ endif
 # catch any and all warnings
 CFLAGS += -Wextra
 #CFLAGS += -Wpedantic
+
+ifeq ($(ENABLE_APRS),1)
+ifneq ($(ENABLE_UART),1)
+$(error ENABLE_APRS self-test requires ENABLE_UART=1)
+endif
+CFLAGS += -DENABLE_APRS
+endif
+
+ifeq ($(ENABLE_APRS_RX_TEST),1)
+ifneq ($(ENABLE_APRS),1)
+$(error ENABLE_APRS_RX_TEST requires ENABLE_APRS=1)
+endif
+CFLAGS += -DENABLE_APRS_RX_TEST
+endif
 
 CFLAGS += -DPRINTF_INCLUDE_CONFIG_H
 CFLAGS += -DAUTHOR_STRING=\"$(AUTHOR_STRING)\" -DVERSION_STRING=\"$(VERSION_STRING)\"

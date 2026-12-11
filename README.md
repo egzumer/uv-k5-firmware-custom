@@ -12,6 +12,7 @@ Anyway, have fun.
 
 ## Table of Contents
 
+* [Standalone APRS (experimental)](#standalone-aprs-experimental)
 * [Main Features](#main-features)
 * [Manual](#manual)
 * [Radio Performance](#radio-performance)
@@ -22,6 +23,72 @@ Anyway, have fun.
 * [Other sources of information](#other-sources-of-information)
 * [License](#license)
 * [Example changes/updates](#example-changesupdates)
+
+## Standalone APRS (experimental)
+
+The `feature/aprs` branch adds an experimental APRS foundation for the UV-K5/K6/5R. The first milestone runs entirely on the radio's existing hardware, without an ESP32 or GPS module.
+
+### Development status
+
+| Feature | Status |
+| --- | --- |
+| AX.25 UI frame generation and APRS text packet formatting | Implemented; host-tested |
+| CRC-16/X-25 (FCS) generation and validation | Implemented; host-tested |
+| Offline packet self-test | Passed on PC; radio verification pending |
+| Complete ARM firmware build | Phase 1 passed; consult current Actions run for latest changes |
+| HDLC / NRZI bitstream | Implemented; host loopback passed |
+| BK4819 RF reception | Experimental separate RX-only build; RF verification pending |
+| On-radio text composition | Implemented; hardware verification pending |
+| RF messaging and acknowledgments | Planned |
+| Manual position beacon and automatic UART GPS tracking | Planned |
+
+**Phase 1 is an offline codec experiment, not an operational APRS receiver or transmitter.** No RF transmission, RF register changes or EEPROM writes are performed by the self-test. Standard radio features remain enabled as configured in the Makefile. APRS is disabled by default.
+
+### GitHub Actions build
+
+The [APRS firmware build](https://github.com/kerpz/uv-k5-firmware-custom/actions/workflows/aprs-build.yml) runs on pushes to `feature/aprs`. After a successful run, download the `uv-k6-aprs-test` artifact from the run summary and extract `firmware.packed.bin` and its SHA-256 checksum. The workflow disables spectrum and broadcast FM to leave flash space, runs the host codec tests, and checks the raw firmware size before uploading. GitHub Actions must be enabled for the fork. This experimental image is not yet RF-capable.
+
+### Build the experimental firmware
+
+From the repository root, with the ARM toolchain and firmware packing dependencies installed:
+
+```sh
+git fetch origin
+git checkout feature/aprs
+git pull --ff-only origin feature/aprs
+make clean
+make ENABLE_APRS=1 ENABLE_UART=1
+```
+
+If the image exceeds the available flash space, try:
+
+```sh
+make clean
+make ENABLE_APRS=1 ENABLE_UART=1 ENABLE_SPECTRUM=0 ENABLE_FMRADIO=0
+```
+
+Do not flash a failed or oversized build. Back up radio settings and calibration before flashing the packed firmware.
+
+### Keypad composer (offline)
+
+Flash the normal `uv-k6-aprs-test` artifact, not the RX-only artifact. From the unlocked main screen, with scanning and DTMF entry off, press F then MENU. The APRS menu offers 1 New Message, 2 Inbox, and 3 Listen (30 seconds). Choose 1 to compose. Choose 3 with FM and dual watch disabled to capture APRS messages on the current RX VFO; any keypad key stops the test. The five most recent unique bulletins or messages addressed to 4I1MZC are retained in RAM. Choose 2 to view them using UP/DOWN. EXIT closes the composer or inbox. Live RF reception remains unverified; transmission is not enabled. The composer uses source callsign `4I1MZC` (SSID 0) and APRS bulletin addressee `BLN0` internally. Enter only the message (up to 67 characters). No recipient entry is required. Digits use multi-tap cycling (2: ABC2, etc.); wait 800 ms to commit a character before entering another on the same key. Press # to cycle ABC/abc/123, UP/DOWN to move the cursor, * to delete, and EXIT to leave. The display includes a blinking cursor and character count. MENU on the final field validates an AX.25 packet and displays PACKET OK - NO RF or INVALID PACKET. MENU at the result returns to the message for editing. Bulletins are unaddressed to a specific station and do not request acknowledgment. Drafts are RAM-only. No over-the-air transmission is implemented yet.
+
+### Run the host tests
+
+No ARM compiler or radio is required for this test:
+
+```sh
+cc -std=c11 -Wall -Wextra -Werror app/aprs_codec.c tests/aprs_codec_test.c -o /tmp/aprs-test
+/tmp/aprs-test
+```
+
+Expected output: `APRS codec tests OK`.
+
+### Run the radio self-test
+
+After a successful firmware build and flash, connect the normal programming cable and open a serial terminal at **38400 baud, 8N1**. Power on the radio and look for `APRS SELFTEST OK` (or `APRS SELFTEST FAIL`) immediately after the version output. One radio is sufficient for this offline test.
+
+See [Phase 1 technical notes](docs/aprs-phase1.md) for details. The next milestone is receive-only over-the-air APRS packet decoding using the BK4819.
 
 ## Main features:
 * many of OneOfEleven mods:
@@ -85,6 +152,7 @@ You'll find the options at the top of "Makefile" ('0' = disable, '1' = enable) .
 | --- | ---- |
 |🧰 **STOCK QUANSHENG FEATURES**||
 | ENABLE_UART | without this you can't configure radio via PC ! |
+| ENABLE_APRS | Experimental offline APRS codec and boot self-test (default 0; requires ENABLE_UART=1) |
 | ENABLE_AIRCOPY | easier to just enter frequency with butts |
 | ENABLE_FMRADIO | WBFM VHF broadcast band receiver |
 | ENABLE_NOAA | everything NOAA (only of any use in the USA) |

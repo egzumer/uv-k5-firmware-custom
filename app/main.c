@@ -25,6 +25,13 @@
 #endif
 #include "app/generic.h"
 #include "app/main.h"
+#ifdef ENABLE_APRS
+#include "app/aprs_codec.h"
+#include "ui/helper.h"
+#include "driver/st7565.h"
+#include "driver/system.h"
+#include "functions.h"
+#endif
 #include "app/scanner.h"
 
 #ifdef ENABLE_SPECTRUM
@@ -681,6 +688,221 @@ static void MAIN_Key_UP_DOWN(bool bKeyPressed, bool bKeyHeld, int8_t Direction)
 	gPttWasReleased = true;
 }
 
+
+#ifdef ENABLE_APRS
+/* Offline SMS-style composer. No RF or EEPROM changes. */
+static uint8_t msg_stage, msg_last=255, msg_index, msg_pos, msg_mode;
+static uint8_t msg_timeout, msg_blink;
+static char msg_text[68];
+static bool msg_valid;
+static const char *const msg_keys[10]={" 0",".,!?-1","ABC2","DEF3","GHI4","JKL5","MNO6","PQRS7","TUV8","WXYZ9"};
+
+
+/* Experimental RF path, inspired by TA1JS (Apache-2.0). */
+static char inbox_from[5][10], inbox_text[5][68];
+static uint8_t inbox_count, inbox_view;
+static APRS_Rx rx;
+static void rx_store(void)
+{
+    size_t p;
+    if (!APRS_ValidUI(rx.frame,rx.len,&p) || rx.len<p+13 ||
+        rx.frame[p]!=':' || rx.frame[p+10]!=':') return;
+    if (memcmp(rx.frame+p+1,"BLN",3) && memcmp(rx.frame+p+1,"4I1MZC   ",9)) return;
+    char from[10], body[68];
+    unsigned n=0;
+    for(unsigned i=7;i<13;++i) if((rx.frame[i]>>1)!=' ') from[n++]=(char)(rx.frame[i]>>1);
+    unsigned ssid=(rx.frame[13]>>1)&15;
+    if(ssid){from[n++]='-';if(ssid>=10)from[n++]='1';from[n++]=(char)('0'+ssid%10);}
+    from[n]=0;
+    n=0;
+    for(size_t i=p+11;i<rx.len-2 && n<67;++i) {
+        char ch=(char)rx.frame[i];body[n++]=(ch>=32 && ch<127)?ch:'.';
+    }
+    body[n]=0;
+    for(unsigned i=0;i<inbox_count;++i)
+        if(!strcmp(from,inbox_from[i])&&!strcmp(body,inbox_text[i]))return;
+    if(inbox_count<5)++inbox_count;
+    for(unsigned i=inbox_count-1;i>0;--i){
+        memcpy(inbox_from[i],inbox_from[i-1],10);memcpy(inbox_text[i],inbox_text[i-1],68);
+    }
+    strcpy(inbox_from[0],from);strcpy(inbox_text[0],body);
+    inbox_view=0;
+}
+static void rx_words(unsigned count)
+{
+    while(count--){
+        uint16_t w=BK4819_ReadRegister(BK4819_REG_5F);
+        for(unsigned b=0;b<2;++b)
+            for(unsigned i=0;i<8;++i)
+                if(APRS_RxBit(&rx,(w>>(8*b+7-i))&1))rx_store();
+    }
+}
+static void rx_arm(void)
+{
+    BK4819_WriteRegister(BK4819_REG_59,0);
+    BK4819_WriteRegister(BK4819_REG_70,0x80e0);
+    BK4819_WriteRegister(BK4819_REG_71,22714);
+    BK4819_WriteRegister(BK4819_REG_72,12389);
+    BK4819_WriteRegister(BK4819_REG_58,0x3fc3);
+    BK4819_WriteRegister(BK4819_REG_5A,0xfefe);
+    BK4819_WriteRegister(BK4819_REG_5C,0xaa30);
+    BK4819_WriteRegister(BK4819_REG_5D,239u<<8);
+    BK4819_WriteRegister(BK4819_REG_5E,(64u<<3)|4u);
+    BK4819_WriteRegister(BK4819_REG_3F,BK4819_REG_02_FSK_RX_SYNC|BK4819_REG_02_FSK_FIFO_ALMOST_FULL|BK4819_REG_02_FSK_RX_FINISHED);
+    BK4819_WriteRegister(BK4819_REG_59,0x4000);
+    BK4819_WriteRegister(BK4819_REG_59,0x1000);
+    APRS_RxReset(&rx);
+}
+static void listen(void)
+{
+    if(gRxVfo->Modulation!=MODULATION_FM || gCurrentFunction==FUNCTION_TRANSMIT || gEeprom.DUAL_WATCH!=DUAL_WATCH_OFF)return;
+    UI_DisplayClear();UI_PrintStringSmallNormal("APRS RX - EXIT STOP",0,0,1);
+    UI_PrintStringSmallNormal("LISTENING 30 SEC",0,0,3);ST7565_BlitFullScreen();
+    AUDIO_AudioPathOff();
+    rx_arm();
+    unsigned idle=0;bool capture=false;
+    for(unsigned t=0;t<30000;++t){
+        if(KEYBOARD_Poll()!=KEY_INVALID)break;
+        if(BK4819_ReadRegister(BK4819_REG_0C)&1){
+            BK4819_WriteRegister(BK4819_REG_02,0);
+            uint16_t irq=BK4819_ReadRegister(BK4819_REG_02);
+            if(irq&BK4819_REG_02_FSK_RX_SYNC){APRS_RxReset(&rx);capture=true;idle=0;}
+            if(irq&BK4819_REG_02_FSK_FIFO_ALMOST_FULL){rx_words(4);capture=true;idle=0;}
+            if(irq&BK4819_REG_02_FSK_RX_FINISHED){rx_words(8);rx_arm();capture=false;}
+        }
+        if(capture && ++idle>=1500){rx_words(8);rx_arm();capture=false;}
+        SYSTEM_DelayMs(1);
+    }
+    BK4819_WriteRegister(BK4819_REG_59,0);
+    BK4819_WriteRegister(BK4819_REG_58,0);
+    BK4819_WriteRegister(BK4819_REG_70,0);
+    RADIO_SetupRegisters(true);
+}
+void MAIN_APRS_Tick(void)
+{
+    if (msg_stage!=3) return;
+    if (msg_timeout && !--msg_timeout) msg_last=255;
+    if (++msg_blink>=100) msg_blink=0;
+    if (msg_blink==0 || msg_blink==50) gUpdateDisplay=true;
+}
+bool MAIN_APRS_Display(void)
+{
+    if (!msg_stage) return false;
+    UI_DisplayClear();
+    if(msg_stage==1){
+        UI_PrintStringSmallNormal("APRS MESSAGES",0,0,0);
+        UI_PrintStringSmallNormal("1 NEW MESSAGE",0,0,2);
+        UI_PrintStringSmallNormal("2 INBOX",0,0,3);
+        UI_PrintStringSmallNormal("3 LISTEN 30 SEC",0,0,4);
+        UI_PrintStringSmallNormal("EXIT BACK",0,0,6);
+        ST7565_BlitFullScreen();return true;
+    }
+    if(msg_stage==2){
+        UI_PrintStringSmallNormal("APRS INBOX",0,0,0);
+        if(!inbox_count)UI_PrintStringSmallNormal("NO MESSAGES",0,0,2);
+        else {
+            UI_PrintStringSmallNormal(inbox_from[inbox_view],0,0,1);
+            for(unsigned i=0;i<4;++i){
+                char line[18];unsigned j=0;
+                for(;j<17 && i*17+j<strlen(inbox_text[inbox_view]);++j)line[j]=inbox_text[inbox_view][i*17+j];
+                line[j]=0;UI_PrintStringSmallNormal(line,0,0,2+i);
+            }
+        }
+        UI_PrintStringSmallNormal("UP/DOWN   EXIT BACK",0,0,6);
+        ST7565_BlitFullScreen();return true;
+    }
+    const unsigned n=strlen(msg_text);
+    char counter[]="00/67";
+    counter[0]=(char)('0'+n/10);counter[1]=(char)('0'+n%10);
+    UI_PrintStringSmallNormal("MESSAGE",0,0,0);
+    UI_PrintStringSmallNormal(counter,98,0,0);
+    UI_PrintStringSmallNormal("FROM: 4I1MZC",0,0,1);
+    if (msg_stage==4) {
+        UI_PrintStringSmallNormal(msg_valid?"PACKET OK - NO RF":"INVALID PACKET",0,0,3);
+        UI_PrintStringSmallNormal("MENU EDIT   EXIT END",0,0,6);
+    } else {
+        for (unsigned row=0;row<4;++row) {
+            char line[18];
+            for (unsigned col=0;col<17;++col) {
+                unsigned i=row*17+col;
+                line[col]=i<n?msg_text[i]:' ';
+                if (msg_blink<50 && i==msg_pos) line[col]='_';
+            }
+            line[17]=0;
+            UI_PrintStringSmallNormal(line,0,0,2+row);
+        }
+        UI_PrintStringSmallNormal(msg_mode==0?"ABC":msg_mode==1?"abc":"123",0,0,6);
+        UI_PrintStringSmallNormal("MENU OK  EXIT",44,0,6);
+    }
+    ST7565_BlitFullScreen();
+    return true;
+}
+static bool aprs_compose_key(KEY_Code_t key, bool pressed, bool held)
+{
+    if (!msg_stage) {
+        if (key!=KEY_MENU || !gWasFKeyPressed || gCurrentFunction==FUNCTION_TRANSMIT ||
+            gDTMF_InputMode || gInputBoxIndex || gScanStateDir!=SCAN_OFF || gCssBackgroundScan) return false;
+        if (!pressed && !held) {
+            msg_stage=1; msg_last=255; msg_pos=(uint8_t)strlen(msg_text);
+            msg_timeout=msg_blink=0;
+            gWasFKeyPressed=false;
+            gUpdateStatus=gUpdateDisplay=true;
+        }
+        return true;
+    }
+    if (key==KEY_PTT) { msg_stage=0;gUpdateDisplay=true;return false; }
+    if (pressed || held) return true;
+    if (key==KEY_EXIT) {msg_stage=0;msg_last=255;gUpdateDisplay=true;return true;}
+    if(msg_stage==1){
+        if(key==KEY_1)msg_stage=3;
+        if(key==KEY_2)msg_stage=2;
+        if(key==KEY_3){listen();msg_stage=2;}
+        gUpdateDisplay=true;return true;
+    }
+    if(msg_stage==2){
+        if(key==KEY_UP && inbox_view) --inbox_view;
+        if(key==KEY_DOWN && inbox_view+1<inbox_count)++inbox_view;
+        gUpdateDisplay=true;return true;
+    }
+    if (msg_stage==4) {
+        if (key==KEY_MENU) {msg_stage=3;msg_last=255;}
+        gUpdateDisplay=true;return true;
+    }
+    size_t n=strlen(msg_text);
+    if (key==KEY_F) {msg_mode=(msg_mode+1)%3;msg_last=255;}
+    else if (key==KEY_UP) {if(msg_pos) --msg_pos;msg_last=255;}
+    else if (key==KEY_DOWN) {if(msg_pos<n) ++msg_pos;msg_last=255;}
+    else if (key==KEY_STAR) {
+        if(msg_pos){memmove(msg_text+msg_pos-1,msg_text+msg_pos,n-msg_pos+1);--msg_pos;}
+        msg_last=255;
+    } else if (key<=KEY_9) {
+        const char *map=msg_keys[key];
+        char ch;
+        bool cycle=msg_mode!=2 && msg_last==key && msg_timeout && msg_pos;
+        if (cycle) msg_index=(msg_index+1)%strlen(map);
+        else msg_index=0;
+        ch=msg_mode==2?(char)('0'+key):map[msg_index];
+        if (msg_mode==1 && ch>='A' && ch<='Z') ch=(char)(ch+'a'-'A');
+        if (cycle) msg_text[msg_pos-1]=ch;
+        else if (n<67) {
+            memmove(msg_text+msg_pos+1,msg_text+msg_pos,n-msg_pos+1);
+            msg_text[msg_pos++]=ch;
+        } else {msg_last=255;return true;}
+        msg_last=msg_mode==2?255:key;
+        msg_timeout=80;
+    } else if (key==KEY_MENU) {
+        msg_last=255;
+        uint8_t frame[APRS_FRAME_MAX];
+        size_t len=APRS_BuildMessage(frame,sizeof(frame),"4I1MZC",0,"BLN0",msg_text);
+        msg_valid=len && APRS_ValidUI(frame,len,0);
+        msg_stage=4;
+    }
+    msg_blink=0;
+    gUpdateDisplay=true;
+    return true;
+}
+#endif
+
 void MAIN_ProcessKeys(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
 {
 #ifdef ENABLE_FMRADIO
@@ -703,6 +925,10 @@ void MAIN_ProcessKeys(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
 			return;
 		}
 	}
+
+	#ifdef ENABLE_APRS
+	if (aprs_compose_key(Key,bKeyPressed,bKeyHeld)) return;
+	#endif
 
 	// TODO: ???
 //	if (Key > KEY_PTT)

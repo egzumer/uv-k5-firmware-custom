@@ -1089,6 +1089,9 @@ void APP_TimeSlice10ms(void)
 {
 	gNextTimeslice = false;
 	gFlashLightBlinkCounter++;
+#ifdef ENABLE_APRS
+	MAIN_APRS_Tick();
+#endif
 
 #ifdef ENABLE_BOOT_BEEPS
 	if (boot_counter_10ms > 0 && (boot_counter_10ms % 25) == 0) {
